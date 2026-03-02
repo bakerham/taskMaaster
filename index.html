@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#2f2618" />
+    <title>Task Master Keep</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <h1>Task Master Keep</h1>
+        <p>Steward your realm's work, one quest at a time.</p>
+      </header>
+
+      <nav class="top-nav" aria-label="Primary navigation">
+        <a href="#tasks" data-route="tasks" class="nav-link">Pending Quests</a>
+        <a href="#add" data-route="add" class="nav-link">Add Quest</a>
+        <a href="#user" data-route="user" class="nav-link">Scribe</a>
+      </nav>
+
+      <section class="page" data-page="tasks">
+        <section class="card">
+          <div class="reminder-headline">
+            <h2>Daily Herald</h2>
+            <button id="notify-toggle" class="secondary">Enable Bell Alerts</button>
+          </div>
+          <form id="reminder-form" class="reminder-form">
+            <label>
+              Reminder time
+              <input id="reminder-time" type="time" required />
+            </label>
+            <button type="submit">Save Daily Reminder</button>
+          </form>
+          <p id="reminder-status" class="muted"></p>
+        </section>
+
+        <section class="card">
+          <div class="grouping-headline">
+            <h2>Pending Quests</h2>
+            <label>
+              Group by
+              <select id="group-by">
+                <option value="owner">Owner</option>
+                <option value="status">Status</option>
+                <option value="dueDate">Due date</option>
+              </select>
+            </label>
+          </div>
+          <div id="pending-groups" class="group-list"></div>
+        </section>
+      </section>
+
+      <section class="page" data-page="add">
+        <section class="card">
+          <h2>Add Quest</h2>
+          <form id="task-form" class="task-form">
+            <label>
+              Quest title
+              <input id="task-title" required maxlength="120" placeholder="Fortify the eastern gate" />
+            </label>
+            <label>
+              Owner
+              <input id="task-owner" required maxlength="60" placeholder="Sir Rowan" />
+            </label>
+            <label>
+              Status
+              <select id="task-status">
+                <option value="todo">To Do</option>
+                <option value="in-progress">In Progress</option>
+                <option value="blocked">Blocked</option>
+                <option value="done">Done</option>
+              </select>
+            </label>
+            <label>
+              Due date
+              <input id="task-due-date" type="date" required />
+            </label>
+            <button type="submit">Add Quest</button>
+          </form>
+        </section>
+      </section>
+
+      <section class="page" data-page="user">
+        <section class="card">
+          <h2>Scribe Profile</h2>
+          <form id="user-form" class="task-form">
+            <label>
+              Name
+              <input id="user-name" maxlength="80" placeholder="Lady Briar" />
+            </label>
+            <label>
+              Role
+              <input id="user-role" maxlength="80" placeholder="Steward of Operations" />
+            </label>
+            <label>
+              Email
+              <input id="user-email" type="email" maxlength="120" placeholder="scribe@keep.example" />
+            </label>
+            <label>
+              Preferred reminder note
+              <input id="user-note" maxlength="120" placeholder="Review all unfinished quests" />
+            </label>
+            <button type="submit">Save Profile</button>
+          </form>
+          <p id="user-save-status" class="muted"></p>
+        </section>
+
+        <section class="card">
+          <h2>Realm Ledger</h2>
+          <ul id="user-stats" class="task-list"></ul>
+        </section>
+      </section>
+    </main>
+
+    <template id="task-item-template">
+      <li class="task-item">
+        <div class="task-main">
+          <h3></h3>
+          <p class="meta"></p>
+        </div>
+        <div class="task-actions">
+          <label>
+            Owner
+            <input class="owner-input" maxlength="60" />
+          </label>
+          <label>
+            Status
+            <select class="status-select">
+              <option value="todo">To Do</option>
+              <option value="in-progress">In Progress</option>
+              <option value="blocked">Blocked</option>
+              <option value="done">Done</option>
+            </select>
+          </label>
+          <button class="danger delete-btn">Delete</button>
+        </div>
+      </li>
+    </template>
+
+    <script src="app.js"></script>
+  </body>
+</html>
