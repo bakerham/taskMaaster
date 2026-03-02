@@ -1,8 +1,3 @@
-const STORAGE_KEY = "taskmaster.tasks.v2";
-const REMINDER_KEY = "taskmaster.reminder.v1";
-const LAST_NOTIFIED_KEY = "taskmaster.lastReminderDate.v1";
-const USER_KEY = "taskmaster.user.v1";
-
 const taskForm = document.getElementById("task-form");
 const titleInput = document.getElementById("task-title");
 const ownerInput = document.getElementById("task-owner");
@@ -26,33 +21,29 @@ const userNoteInput = document.getElementById("user-note");
 const userSaveStatus = document.getElementById("user-save-status");
 const userStats = document.getElementById("user-stats");
 
+const scribeForm = document.getElementById("scribe-form");
+const scribeNameInput = document.getElementById("scribe-name");
+const scribeList = document.getElementById("scribe-list");
+
 const pages = document.querySelectorAll(".page");
 const navLinks = document.querySelectorAll(".nav-link");
 
 let reminderTimerId;
+let cachedScribes = [];
+let cachedTasks = [];
 
-function loadTasks() {
-  return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-}
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
 
-function saveTasks(tasks) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-}
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.error || `Request failed (${response.status})`);
+  }
 
-function loadReminder() {
-  return JSON.parse(localStorage.getItem(REMINDER_KEY) || "null");
-}
-
-function saveReminder(reminder) {
-  localStorage.setItem(REMINDER_KEY, JSON.stringify(reminder));
-}
-
-function loadUser() {
-  return JSON.parse(localStorage.getItem(USER_KEY) || "{}");
-}
-
-function saveUser(user) {
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  return response.json();
 }
 
 function formatStatus(status) {
@@ -74,12 +65,21 @@ function groupedTasks(tasks, key) {
   const map = new Map();
   tasks.forEach((task) => {
     const groupKey = task[key] || "Unassigned";
-    if (!map.has(groupKey)) {
-      map.set(groupKey, []);
-    }
+    if (!map.has(groupKey)) map.set(groupKey, []);
     map.get(groupKey).push(task);
   });
   return [...map.entries()].sort(([a], [b]) => String(a).localeCompare(String(b)));
+}
+
+function renderOwnerOptions(selectElement, selectedValue) {
+  selectElement.innerHTML = "";
+  cachedScribes.forEach((scribe) => {
+    const option = document.createElement("option");
+    option.value = scribe.name;
+    option.textContent = scribe.name;
+    if (scribe.name === selectedValue) option.selected = true;
+    selectElement.appendChild(option);
+  });
 }
 
 function renderTaskItems(listElement, tasks) {
@@ -96,21 +96,28 @@ function renderTaskItems(listElement, tasks) {
 
     title.textContent = task.title;
     meta.textContent = `Due ${task.dueDate} • ${formatStatus(task.status)}`;
-    ownerField.value = task.owner;
+    renderOwnerOptions(ownerField, task.owner);
     statusField.value = task.status;
 
-    ownerField.addEventListener("change", (event) => {
-      updateTask(task.id, { owner: event.target.value.trim() || "Unassigned" });
+    ownerField.addEventListener("change", async (event) => {
+      await api(`/api/tasks/${task.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ owner: event.target.value }),
+      });
+      await loadAndRender();
     });
 
-    statusField.addEventListener("change", (event) => {
-      updateTask(task.id, { status: event.target.value });
+    statusField.addEventListener("change", async (event) => {
+      await api(`/api/tasks/${task.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: event.target.value }),
+      });
+      await loadAndRender();
     });
 
-    deleteBtn.addEventListener("click", () => {
-      const tasks = loadTasks().filter((existingTask) => existingTask.id !== task.id);
-      saveTasks(tasks);
-      render();
+    deleteBtn.addEventListener("click", async () => {
+      await api(`/api/tasks/${task.id}`, { method: "DELETE" });
+      await loadAndRender();
     });
 
     listElement.appendChild(item);
@@ -119,8 +126,7 @@ function renderTaskItems(listElement, tasks) {
 
 function renderPendingGroups() {
   pendingGroups.innerHTML = "";
-  const allTasks = loadTasks().sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const pending = allTasks.filter((task) => task.status !== "done");
+  const pending = cachedTasks.filter((task) => task.status !== "done");
 
   if (!pending.length) {
     const empty = document.createElement("p");
@@ -130,76 +136,81 @@ function renderPendingGroups() {
     return;
   }
 
-  const key = groupByInput.value;
-  const groups = groupedTasks(pending, key);
-
+  const groups = groupedTasks(pending, groupByInput.value);
   groups.forEach(([value, tasks]) => {
     const card = document.createElement("section");
     card.className = "group-card";
 
     const heading = document.createElement("h3");
-    heading.textContent = `${groupLabel(key, value)} (${tasks.length})`;
+    heading.textContent = `${groupLabel(groupByInput.value, value)} (${tasks.length})`;
 
     const list = document.createElement("ul");
     list.className = "task-list";
     renderTaskItems(list, tasks);
 
-    card.appendChild(heading);
-    card.appendChild(list);
+    card.append(heading, list);
     pendingGroups.appendChild(card);
   });
 }
 
-function updateTask(id, patch) {
-  const tasks = loadTasks().map((task) => (task.id === id ? { ...task, ...patch } : task));
-  saveTasks(tasks);
-  render();
-}
-
 function renderUserStats() {
-  const tasks = loadTasks();
-  const pending = tasks.filter((task) => task.status !== "done").length;
-  const done = tasks.filter((task) => task.status === "done").length;
+  const pending = cachedTasks.filter((task) => task.status !== "done").length;
+  const done = cachedTasks.filter((task) => task.status === "done").length;
 
   userStats.innerHTML = "";
-  [
-    `Total quests: ${tasks.length}`,
-    `Pending quests: ${pending}`,
-    `Completed quests: ${done}`,
-  ].forEach((text) => {
+  [`Total quests: ${cachedTasks.length}`, `Pending quests: ${pending}`, `Completed quests: ${done}`].forEach(
+    (text) => {
+      const li = document.createElement("li");
+      li.className = "task-item";
+      li.textContent = text;
+      userStats.appendChild(li);
+    }
+  );
+}
+
+function renderScribes() {
+  scribeList.innerHTML = "";
+  if (!cachedScribes.length) {
+    const empty = document.createElement("li");
+    empty.className = "muted";
+    empty.textContent = "No scribes yet. Add one to assign owners.";
+    scribeList.appendChild(empty);
+    ownerInput.innerHTML = '<option value="">Add a scribe first</option>';
+    return;
+  }
+
+  renderOwnerOptions(ownerInput, cachedScribes[0].name);
+
+  cachedScribes.forEach((scribe) => {
     const li = document.createElement("li");
-    li.className = "task-item";
-    li.textContent = text;
-    userStats.appendChild(li);
+    li.className = "task-item scribe-row";
+    li.textContent = scribe.name;
+
+    const button = document.createElement("button");
+    button.className = "danger";
+    button.type = "button";
+    button.textContent = "Remove";
+    button.addEventListener("click", async () => {
+      await api(`/api/scribes/${scribe.id}`, { method: "DELETE" });
+      await loadAndRender();
+    });
+
+    li.appendChild(button);
+    scribeList.appendChild(li);
   });
-}
-
-function renderUserProfile() {
-  const user = loadUser();
-  userNameInput.value = user.name || "";
-  userRoleInput.value = user.role || "";
-  userEmailInput.value = user.email || "";
-  userNoteInput.value = user.note || "";
-}
-
-function render() {
-  renderPendingGroups();
-  renderUserStats();
 }
 
 function reminderSummary(tasks) {
   const due = tasks.filter((task) => task.status !== "done");
-  if (!due.length) {
-    return "All clear! No unfinished quests remain.";
-  }
+  if (!due.length) return "All clear! No unfinished quests remain.";
   const titles = due.slice(0, 3).map((task) => task.title).join(", ");
   const overflow = due.length > 3 ? ` +${due.length - 3} more` : "";
   return `${due.length} quests need attention: ${titles}${overflow}`;
 }
 
-function updateReminderText() {
-  const reminder = loadReminder();
-  if (!reminder) {
+async function updateReminderText() {
+  const reminder = await api("/api/reminder");
+  if (!reminder.time) {
     reminderStatus.textContent = "No daily herald scheduled yet.";
     return;
   }
@@ -207,22 +218,29 @@ function updateReminderText() {
   reminderStatus.textContent = `Daily herald set for ${reminder.time}.`;
 }
 
+async function loadUserProfile() {
+  const user = await api("/api/user");
+  userNameInput.value = user.name || "";
+  userRoleInput.value = user.role || "";
+  userEmailInput.value = user.email || "";
+  userNoteInput.value = user.note || "";
+  return user;
+}
+
 function scheduleReminderTimer() {
   clearTimeout(reminderTimerId);
-  const reminder = loadReminder();
-  if (!reminder) return;
+  if (!reminderTimeInput.value) return;
 
   const now = new Date();
-  const [hours, minutes] = reminder.time.split(":").map(Number);
+  const [hours, minutes] = reminderTimeInput.value.split(":").map(Number);
   const next = new Date(now);
   next.setHours(hours, minutes, 0, 0);
   if (next <= now) next.setDate(next.getDate() + 1);
 
-  const delay = next.getTime() - now.getTime();
-  reminderTimerId = setTimeout(() => {
-    fireDailyReminder();
+  reminderTimerId = setTimeout(async () => {
+    await fireDailyReminder();
     scheduleReminderTimer();
-  }, delay);
+  }, next.getTime() - now.getTime());
 }
 
 function maybeSendNotification(message) {
@@ -232,62 +250,62 @@ function maybeSendNotification(message) {
   }
 }
 
-function fireDailyReminder() {
-  const today = new Date().toISOString().slice(0, 10);
-  if (localStorage.getItem(LAST_NOTIFIED_KEY) === today) return;
-
-  const user = loadUser();
-  const prefix = user.note ? `${user.note}: ` : "";
-  const summary = `${prefix}${reminderSummary(loadTasks())}`;
+async function fireDailyReminder() {
+  const user = await api("/api/user");
+  const summary = `${user.note ? `${user.note}: ` : ""}${reminderSummary(cachedTasks)}`;
   reminderStatus.textContent = summary;
   maybeSendNotification(summary);
-  localStorage.setItem(LAST_NOTIFIED_KEY, today);
 }
 
 function setRoute(routeName) {
   const route = ["tasks", "add", "user"].includes(routeName) ? routeName : "tasks";
-  pages.forEach((page) => {
-    page.classList.toggle("active", page.dataset.page === route);
-  });
-  navLinks.forEach((link) => {
-    link.classList.toggle("active", link.dataset.route === route);
-  });
+  pages.forEach((page) => page.classList.toggle("active", page.dataset.page === route));
+  navLinks.forEach((link) => link.classList.toggle("active", link.dataset.route === route));
 }
 
 function routeFromHash() {
   return window.location.hash.replace("#", "") || "tasks";
 }
 
-taskForm.addEventListener("submit", (event) => {
-  event.preventDefault();
+async function loadAndRender() {
+  [cachedScribes, cachedTasks] = await Promise.all([api("/api/scribes"), api("/api/tasks")]);
+  renderScribes();
+  renderPendingGroups();
+  renderUserStats();
+}
 
-  const tasks = loadTasks();
-  tasks.push({
-    id: crypto.randomUUID(),
-    title: titleInput.value.trim(),
-    owner: ownerInput.value.trim(),
-    status: statusInput.value,
-    dueDate: dueDateInput.value,
+taskForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!ownerInput.value) return;
+
+  await api("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({
+      title: titleInput.value.trim(),
+      owner: ownerInput.value,
+      status: statusInput.value,
+      dueDate: dueDateInput.value,
+    }),
   });
 
-  saveTasks(tasks);
   taskForm.reset();
   statusInput.value = "todo";
   dueDateInput.valueAsDate = new Date();
-  render();
+  await loadAndRender();
   window.location.hash = "tasks";
 });
 
-groupByInput.addEventListener("change", () => {
-  renderPendingGroups();
-});
+groupByInput.addEventListener("change", renderPendingGroups);
 
-reminderForm.addEventListener("submit", (event) => {
+reminderForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  saveReminder({ time: reminderTimeInput.value });
-  updateReminderText();
+  await api("/api/reminder", {
+    method: "POST",
+    body: JSON.stringify({ time: reminderTimeInput.value }),
+  });
+  await updateReminderText();
   scheduleReminderTimer();
-  fireDailyReminder();
+  await fireDailyReminder();
 });
 
 notifyToggle.addEventListener("click", async () => {
@@ -297,33 +315,40 @@ notifyToggle.addEventListener("click", async () => {
   }
   const permission = await Notification.requestPermission();
   reminderStatus.textContent =
-    permission === "granted"
-      ? "Bell alerts enabled."
-      : "Bell alerts not enabled. In-app reminders still work.";
+    permission === "granted" ? "Bell alerts enabled." : "Bell alerts not enabled. In-app reminders still work.";
 });
 
-userForm.addEventListener("submit", (event) => {
+userForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  saveUser({
-    name: userNameInput.value.trim(),
-    role: userRoleInput.value.trim(),
-    email: userEmailInput.value.trim(),
-    note: userNoteInput.value.trim(),
+  await api("/api/user", {
+    method: "POST",
+    body: JSON.stringify({
+      name: userNameInput.value.trim(),
+      role: userRoleInput.value.trim(),
+      email: userEmailInput.value.trim(),
+      note: userNoteInput.value.trim(),
+    }),
   });
   userSaveStatus.textContent = "Scribe profile saved.";
 });
 
-window.addEventListener("hashchange", () => {
-  setRoute(routeFromHash());
+scribeForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!scribeNameInput.value.trim()) return;
+  await api("/api/scribes", {
+    method: "POST",
+    body: JSON.stringify({ name: scribeNameInput.value.trim() }),
+  });
+  scribeNameInput.value = "";
+  await loadAndRender();
 });
 
-function boot() {
+window.addEventListener("hashchange", () => setRoute(routeFromHash()));
+
+async function boot() {
   dueDateInput.valueAsDate = new Date();
-  renderUserProfile();
-  updateReminderText();
-  render();
+  await Promise.all([loadUserProfile(), updateReminderText(), loadAndRender()]);
   scheduleReminderTimer();
-  fireDailyReminder();
   setRoute(routeFromHash());
 }
 

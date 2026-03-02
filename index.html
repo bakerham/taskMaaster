@@ -63,7 +63,7 @@
             </label>
             <label>
               Owner
-              <input id="task-owner" required maxlength="60" placeholder="Sir Rowan" />
+              <select id="task-owner" required></select>
             </label>
             <label>
               Status
@@ -109,6 +109,18 @@
         </section>
 
         <section class="card">
+          <h2>Manage Scribes</h2>
+          <form id="scribe-form" class="reminder-form">
+            <label>
+              New scribe name
+              <input id="scribe-name" maxlength="80" placeholder="Sir Rowan" required />
+            </label>
+            <button type="submit">Add Scribe</button>
+          </form>
+          <ul id="scribe-list" class="task-list"></ul>
+        </section>
+
+        <section class="card">
           <h2>Realm Ledger</h2>
           <ul id="user-stats" class="task-list"></ul>
         </section>
@@ -124,7 +136,7 @@
         <div class="task-actions">
           <label>
             Owner
-            <input class="owner-input" maxlength="60" />
+            <select class="owner-input"></select>
           </label>
           <label>
             Status
@@ -135,7 +147,7 @@
               <option value="done">Done</option>
             </select>
           </label>
-          <button class="danger delete-btn">Delete</button>
+          <button class="danger delete-btn" type="button">Delete</button>
         </div>
       </li>
     </template>

@@ -1,82 +1,58 @@
 # Task Master Keep
 
-Task Master Keep is a mobile-friendly task tracker (single-page web app) with a medieval-themed UI.
+Task Master Keep is a mobile-friendly task tracker with a medieval-themed UI.
 
-## What it does
+## What changed
 
-- Track tasks with:
-  - title
-  - owner
-  - status
-  - due date
-- View pending tasks grouped by:
-  - owner
-  - status
-  - due date
-- Configure a daily reminder + optional browser notifications
-- Save basic user profile info (name, role, email, reminder note)
+- Owners are now selected from a **Scribes** dropdown.
+- Scribes are managed on the **Scribe** page.
+- Data now persists in a real **SQLite database** (`taskmaster.db`) via an API server.
 
-## Why this app is "static"
+## Architecture
 
-This app is static because it is built with plain HTML/CSS/JavaScript and does not require a server process to run.
+- Frontend: `index.html`, `styles.css`, `app.js`
+- Backend API + static hosting: `server.py`
+- Database: SQLite (`taskmaster.db`)
 
-- Files:
-  - `index.html`
-  - `styles.css`
-  - `app.js`
+## Data persistence
 
-That makes it simple to host anywhere (Netlify/Vercel/GitHub Pages/local web server).
+Submitted data is saved to SQLite tables:
+- `scribes`
+- `tasks`
+- `settings`
 
-## Does it save submitted information?
+So your data survives page reloads and browser cache clears (as long as `taskmaster.db` remains on disk).
 
-**Yes — it saves data in your browser using `localStorage`.**
+## Run locally (Windows PowerShell)
 
-The app persists:
-- tasks
-- reminder settings
-- last reminder date
-- user profile
+From the project folder (the one containing `server.py` and `index.html`):
 
-Current localStorage keys:
-- `taskmaster.tasks.v2`
-- `taskmaster.reminder.v1`
-- `taskmaster.lastReminderDate.v1`
-- `taskmaster.user.v1`
-
-### Important persistence caveats
-
-Because storage is browser-local:
-- data is saved on that device + browser profile
-- data does **not** automatically sync to other devices
-- clearing browser site data can remove saved items
-
-If you want true cross-device persistence/account-based sync, you’ll need a backend/database (for example Supabase, Firebase, or a custom API).
-
-## Run locally
-
-```bash
-python3 -m http.server 4173 --bind 0.0.0.0
+```powershell
+cd C:\path\to\taskMaaster
+python .\server.py
 ```
 
 Then open:
-- on your computer: `http://127.0.0.1:4173`
-- on your phone (same Wi-Fi): `http://<YOUR_COMPUTER_LAN_IP>:4173`
+- `http://127.0.0.1:4173`
 
-## Deploy options
+To test from your phone (same Wi-Fi), open:
+- `http://<YOUR_PC_IPV4>:4173`
 
-Since it is static, deploy is simple:
-- Netlify Drop
-- Vercel
-- GitHub Pages
+## API endpoints
 
-Upload/deploy the project files as-is.
+- `GET /api/scribes`
+- `POST /api/scribes`
+- `DELETE /api/scribes/:id`
+- `GET /api/tasks`
+- `POST /api/tasks`
+- `PUT /api/tasks/:id`
+- `DELETE /api/tasks/:id`
+- `GET /api/reminder`
+- `POST /api/reminder`
+- `GET /api/user`
+- `POST /api/user`
 
-## Future upgrade: cloud sync
+## Notes
 
-If you want, next step can be adding:
-- authentication (email/social)
-- hosted database
-- API-backed task CRUD
-- real push reminders/scheduled jobs
-
-That would keep your data available across phone + desktop under one account.
+- If you remove a scribe that is used by tasks, existing tasks keep the stored owner text.
+- If you want multi-user auth/cloud hosting next, we can move this SQLite API to Postgres + hosted backend.
